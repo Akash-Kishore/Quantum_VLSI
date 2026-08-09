@@ -1,0 +1,73 @@
+# Phase 9 Stage 3 — QAOA Classical Optimizer Loop + Sampled Execution
+
+## Files Created
+
+### Source Modules
+
+| File | Purpose |
+|------|---------|
+| [qaoa_objective.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/qaoa_objective.py) | `decode_measurement_to_assignment()`, `expected_qubo_energy()`, `run_qaoa_sampled()` with GPU→CPU fallback |
+| [qaoa_optimizer.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/qaoa_optimizer.py) | `objective_function()` + `run_qaoa_optimization()` (COBYLA wrapper) |
+
+### Test Files
+
+| File | Stage | Purpose |
+|------|-------|---------|
+| [test_qaoa_objective.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/tests/test_qaoa_objective.py) | 3a | Pure-Python decode + energy validation |
+| [test_qaoa_optimizer_stage3.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/tests/test_qaoa_optimizer_stage3.py) | 3b | Toy 2-qubit COBYLA sanity check |
+| [test_qaoa_full_stage3.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/tests/test_qaoa_full_stage3.py) | 3c | Full 28-qubit optimization + final evaluation |
+
+---
+
+## Test Results
+
+### Stage 3a — Pure-Python Validation ✅
+
+- **decode_measurement_to_assignment()**: 3 hand-built bitstrings round-tripped correctly for placements `(0,1,2,3)`, `(0,1,2,2)`, `(4,5,6,0)`, cross-checked against `qubit_index_to_variable()`.
+- **expected_qubo_energy()**: synthetic counts `{A: 700, B: 300}` with energies −44.0 and −34.0 → weighted average = −41.0 ✓ (within 1e-9).
+
+### Stage 3b — Toy 2-Qubit Optimizer ✅
+
+| Metric | Value |
+|--------|-------|
+| Initial guess | γ=3.0, β=2.5 |
+| Initial energy | 2.3613 |
+| Final energy | 1.1519 |
+| True minimum | 0.0 |
+| nfev | 32 |
+| Final < 2.0 threshold | ✓ |
+| Improved on starting point | ✓ |
+
+### Stage 3c — Full 28-Qubit Optimization ✅
+
+| Metric | Value |
+|--------|-------|
+| Wall-clock time | **289.2s** (~4.8 min) |
+| Function evaluations (nfev) | **33** |
+| Initial random energy | 372.9531 |
+| Optimised objective (result.fun) | **170.9941** |
+| Final sampled energy (8192 shots) | 171.7373 |
+| Classical minimum (Stage 1) | −44.0 |
+| Success fraction (valid placements) | **0.000000** (0/8192) |
+| Optimizer improved | ✓ (170.99 < 372.95) |
+
+#### Top-8 Most Frequent Placements
+
+| Rank | Placement | Counts | Prob | Valid? |
+|------|-----------|--------|------|--------|
+| 1 | [5, 0, 5, 5] | 1 | 0.00012 | ✗ invalid |
+
+> [!NOTE]
+> Only 1 placement appeared more than once in the 8192-shot final evaluation — the 28-qubit state space has 2²⁸ ≈ 268M basis states, so at 8192 shots the measurement distribution is extremely flat. This is expected.
+
+> [!IMPORTANT]
+> The success fraction of 0.0 is **NOT directly comparable** to Grover's Phase 3b success probability. The one-hot encoding uses 2²⁸ ≈ 268M states vs Grover's 2¹² = 4096, making the naive baseline probability of any valid placement ~9×10⁻⁶ vs ~2.3%. The p=1 QAOA did improve the energy from 373→171 (a 54% reduction), demonstrating the optimizer is functional, but the energy landscape at this scale with p=1 is far from converging to the classical optimum of −44.
+
+## Key Design Decisions
+
+- **Shot-based sampling only** — no `save_statevector()` / `get_statevector()` anywhere, avoiding the 4.3 GB OOM risk.
+- **Incrementing seed**: `seed_simulator = base_seed + call_counter[0]` (not fixed) ensures genuine shot-noise variation between evaluations while preserving end-to-end reproducibility.
+- **GPU→CPU fallback** mirrored exactly from [grover_utils.py](file:///mnt/c/Quantum_VLSI/shared_framework/grover_utils.py): try wraps `sim.run()`, catches `(AerError, RuntimeError)`.
+- **No Stage 1/2 files modified** — read-only reference only.
+- **Progress logging** via wrapped objective (not callback), since COBYLA's callback doesn't expose the objective value.
+- **COBYLA `maxiter`** passed via `options={"maxiter": N}`, confirmed correct for scipy 1.15.3.
