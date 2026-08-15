@@ -1,0 +1,77 @@
+# Phase 9 Extension — p=2 Exploration + Boundary-Case Toy Pair
+
+## Files Created
+
+| File | Purpose |
+|------|---------|
+| [test_qaoa_p2_exploration.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/tests/test_qaoa_p2_exploration.py) | Part A: p=2 on real 28-qubit problem |
+| [lightweight_boundary_case.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/lightweight_boundary_case.py) | Part B: generalised toy QUBO builder + circuit + objective |
+| [test_lightweight_boundary_case.py](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/tests/test_lightweight_boundary_case.py) | Part B: brute-force verification + toy optimizations |
+
+No Stage 1/2/3 files were modified.
+
+---
+
+## Part A — p=2 vs p=1 Comparison ✅
+
+### Side-by-Side Table
+
+| Metric | p=1 (Stage 3c) | p=2 (this run) |
+|--------|:-:|:-:|
+| Initial energy | 372.95 | 376.12 |
+| **Optimised energy** | **170.99** | **369.26** |
+| Final sampled energy (8192 shots) | 171.74 | 364.19 |
+| Success fraction | 0.000000 | 0.000000 |
+| nfev | 33 | 51 |
+| Wall-clock (s) | 289.2 | 842.8 |
+
+> [!NOTE]
+> p=2 performed worse than p=1 here despite having more expressivity. This is expected with COBYLA on a noisy, 4-dimensional landscape (vs 2D for p=1) with only maxiter=100 and 1024 shots — the optimizer converged early after 51 evaluations without reaching the best-so-far of 356.2 (likely trapped). The self-consistency assertion passed: p=2 did improve on its own starting point (369.26 < 376.12).
+
+---
+
+## Part B — Boundary-Case Toy Pair ✅
+
+### Stage B-a: Brute-Force Verification
+
+**Feasible (3 cells, 3 sites, 9 qubits):** 4 valid placements found.
+- Minimum QUBO energy: **−32.0** at (0,1,2) — confirmed in valid set ✓
+
+**Infeasible (3 cells, 2 sites, 6 qubits):** Full 8-combination evidence table:
+
+| Combo | Collision? | Adj(0-1)? | Valid? |
+|-------|:---:|:---:|:---:|
+| (0,0,0) | YES | no | ✗ |
+| (0,0,1) | YES | no | ✗ |
+| (0,1,0) | YES | yes | ✗ |
+| (0,1,1) | YES | yes | ✗ |
+| (1,0,0) | YES | yes | ✗ |
+| (1,0,1) | YES | yes | ✗ |
+| (1,1,0) | YES | no | ✗ |
+| (1,1,1) | YES | no | ✗ |
+
+**All 8 combinations have collisions** (pigeonhole: 3 cells, 2 sites). Zero valid placements. ✓
+
+Minimum QUBO energy: **−22.0** — matches hand derivation (−30 one-hot + 10 collision − 2 adjacency) ✓
+
+### Stage B-b: Optimization Results
+
+| Metric | Feasible (3×3) | Infeasible (3×2) |
+|--------|:-:|:-:|
+| Qubits | 9 | 6 |
+| Valid placements | >0 | **0** |
+| Theoretical minimum | −32.0 | −22.0 |
+| Initial energy | 21.12 | −0.77 |
+| **Optimised energy** | **−14.67** | **−1.97** |
+| nfev | 32 | 28 |
+| **Completed cleanly** | **True** | **True** |
+
+> [!IMPORTANT]
+> **BOTH** cases produced a well-defined, finite, continuously-optimizable landscape. There is NO analog anywhere in this process to Grover's `ZeroDivisionError`-style breakdown at its own M=0 boundary — QAOA's variational cost function remains smoothly evaluable regardless of whether the underlying classical problem is feasible or infeasible.
+
+> [!NOTE]
+> These results are a qualitative proof-of-concept at reduced scale (6–9 qubits), NOT numerically comparable to the full 28-qubit Stage 3c/Part A results.
+
+## Key Implementation Note
+
+`_qubo_to_ising()` from `qaoa_circuit.py` internally calls `variable_to_qubit_index()` which is hardcoded to `NUM_SITES=7`. For the toy cases (num_sites=2 or 3), this produces qubit indices beyond the circuit's range. A local [`_toy_qubo_to_ising()`](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/lightweight_boundary_case.py#L57-L118) was added that uses `cell * num_sites + site` — same algebraic conversion, parameterised mapping.

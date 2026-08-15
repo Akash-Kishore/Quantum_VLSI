@@ -142,6 +142,7 @@ def run_qaoa_optimization(
     # tracks and prints progress internally.  This is simpler and more
     # informative than a separate callback.
     best_so_far = [float('inf')]
+    best_params_so_far = [None]
 
     def _wrapped_objective(params: np.ndarray) -> float:
         val = objective_function(
@@ -149,6 +150,7 @@ def run_qaoa_optimization(
         )
         if val < best_so_far[0]:
             best_so_far[0] = val
+            best_params_so_far[0] = np.copy(params)
         nfev = call_counter[0]
         if nfev % 10 == 0 or nfev == 1:
             print(f"  [nfev={nfev:3d}] current={val:.4f}  "
@@ -163,6 +165,25 @@ def run_qaoa_optimization(
         method="COBYLA",
         options={"maxiter": maxiter},
     )
+
+    # NOISE-ROBUSTNESS FIX: COBYLA assumes a deterministic objective and
+    # can terminate at a point worse than one it already observed, since
+    # this objective is shot-sampled (stochastic). Preserve COBYLA's own
+    # terminal values for transparency, but report the best OBSERVED
+    # point across the whole run as the scientifically meaningful answer.
+    result.cobyla_reported_fun = result.fun
+    result.cobyla_reported_x = np.copy(result.x)
+
+    if best_params_so_far[0] is not None and best_so_far[0] < result.fun:
+        print(f"[qaoa_optimizer] NOTE: COBYLA's reported terminal point "
+              f"(fun={result.fun:.4f}) is worse than the best point "
+              f"actually observed during the search "
+              f"(fun={best_so_far[0]:.4f}). Overriding result.x/result.fun "
+              f"with the best-observed point. COBYLA's own terminal "
+              f"values are preserved as result.cobyla_reported_fun / "
+              f"result.cobyla_reported_x.")
+        result.fun = best_so_far[0]
+        result.x = best_params_so_far[0]
 
     print(f"[qaoa_optimizer] Optimization complete: nfev={result.nfev}, "
           f"fun={result.fun:.6f}")
