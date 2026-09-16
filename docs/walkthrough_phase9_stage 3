@@ -51,6 +51,17 @@
 | Success fraction (valid placements) | **0.000000** (0/8192) |
 | Optimizer improved | ✓ (170.99 < 372.95) |
 
+> **Historical record — read with the vintage in mind (annotated
+> 2026-09-04).** This table is the Stage 3c session's output as it stood at
+> commit `76648de`, and is deliberately left unaltered. At that time
+> `result.fun` was COBYLA's *terminal* value. The later noise-robustness fix
+> (`afe2306`) reports the *best observed* point instead, so a live run today
+> gives `result.fun = 163.5586` and final sampled `171.6489`, with 170.9941
+> retained as `result.cobyla_reported_fun`. Verified by re-run: the
+> trajectory, nfev=33, initial energy and success fraction all reproduce
+> exactly — only the reported quantity changed. See the Phase 9 restoration
+> doc's "Key numeric results" for the labelled current figures.
+
 #### Top-8 Most Frequent Placements
 
 | Rank | Placement | Counts | Prob | Valid? |

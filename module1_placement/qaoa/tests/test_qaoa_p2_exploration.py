@@ -45,9 +45,30 @@ from module1_placement.classical_baseline import (
 
 
 # ── Hardcoded p=1 reference values from Stage 3c (trusted/verified) ─────
+#
+# FROZEN VALUES — vintage matters. These were captured during Stage 3c
+# (commit 76648de, 2026-08-09), BEFORE the noise-robustness fix in
+# qaoa_optimizer.py (commit afe2306) began overriding result.fun with the
+# best-observed point. Consequences, verified by re-run on 2026-09-04:
+#
+#   * P1_OPTIMIZED_ENERGY below is COBYLA's TERMINAL value. A live p=1 run
+#     today reports the tracked-best value 163.5586 instead, and preserves
+#     170.9941 as result.cobyla_reported_fun. Both are correct; they are
+#     different quantities.
+#   * P1_FINAL_SAMPLED_ENERGY likewise reads 171.6489 on a live run, since
+#     the final evaluation is a deterministic function of result.x (fixed
+#     seed base_seed + 999999) and result.x changed with the override.
+#   * P1_INITIAL_ENERGY, P1_SUCCESS_FRACTION and P1_NFEV are unaffected and
+#     still reproduce exactly.
+#
+# These are deliberately NOT refreshed: they are frozen historical
+# reference points, and re-running p=1 live would add ~5 min to an already
+# ~14 min test. But the side-by-side table this test prints therefore shows
+# a pre-fix p=1 column beside a post-fix p=2 column — do not read the two
+# "optimised energy" rows as like-for-like without accounting for that.
 P1_INITIAL_ENERGY = 372.9531
-P1_OPTIMIZED_ENERGY = 170.9941
-P1_FINAL_SAMPLED_ENERGY = 171.7373
+P1_OPTIMIZED_ENERGY = 170.9941      # COBYLA terminal (pre-fix); live now = 163.5586
+P1_FINAL_SAMPLED_ENERGY = 171.7373  # pre-fix; live now = 171.6489
 P1_SUCCESS_FRACTION = 0.000000
 P1_NFEV = 33
 P1_WALL_CLOCK = 289.2

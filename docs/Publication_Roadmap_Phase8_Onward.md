@@ -146,12 +146,16 @@ Carried forward from the original Phase 6 handoff. **None have been resolved yet
 
 ## 4. Updated Phase 8–17 Roadmap
 
+> **Status column corrected 2026-09-04** against actual git history. Phases 9
+> and 10 are both complete and committed (`76648de`, `afe2306`); this table
+> previously listed both as "Not started". Phase 11 is the immediate next step.
+
 | Phase | Task | Depends on | Status |
 |---|---|---|---|
 | 8 | Module 2 n-bit generalization (2-bit, 3-bit adders) | Phase 6 | Not started |
-| 9 | Module 1: resolve encoding decision (§3.1), verify scipy (§3.6), build QAOA arm | None | **Not started — encoding decision unresolved, this is the immediate next step** |
-| 10 | Module 1 classical baselines: backtracking + simulated annealing (shares the QUBO cost function with Phase 9's SA-adjacent QAOA cost) | Phase 9 | Not started |
-| 11 | Module 1 tightness sweep incl. the engineered-infeasible M=0 case; present results as an explicit phase-transition curve (§2.1) | Phases 9–10 | Not started |
+| 9 | Module 1: resolve encoding decision (§3.1), verify scipy (§3.6), build QAOA arm | None | Complete (`76648de` + `afe2306`) — encoding resolved as Path A (one-hot, 28 qubits); scipy 1.15.3 verified |
+| 10 | Module 1 classical baselines: backtracking + simulated annealing (shares the QUBO cost function with Phase 9's SA-adjacent QAOA cost) | Phase 9 | Complete (`afe2306`) |
+| 11 | Module 1 tightness sweep incl. the engineered-infeasible M=0 case; present results as an explicit phase-transition curve (§2.1) | Phases 9–10 | **Not started — immediate next step. Blocked on two design decisions: α is undefined (uniform `PENALTY_A/B/C` scaling cannot express tightness), and `H_adjacency` is reward-only so the naive full-scale M=0 construction fails.** |
 | 12 | Statistical methodology pass across all of Module 1 + Module 2, including an entropy/KL-divergence metric alongside success probability (§2.1) | Phases 6–11 | Not started |
 | 13 | Module 2 hardware execution (isolated `qiskit-ibm-runtime` environment, never added to `grover-vlsi`), including the noise-vs-boundary analysis question (§2.1) | Phase 6 | Not started |
 | 14 | Visualization extensions | Phase 11 | Not started |

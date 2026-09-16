@@ -1,0 +1,112 @@
+# Phase 10 — Module 1 Classical Baselines: Results
+
+## Discovery Step Summary
+
+| Item | Finding |
+|------|---------|
+| **Ground truth** | [`enumerate_valid_placements_with_adjacency()`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baseline.py#L63-L82) — no params, returns `List[Tuple[int,int,int,int]]`, M=96 confirmed |
+| **QUBO** | [`build_qubo(alpha=None)`](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/one_hot_qubo.py#L136) → `QUBODict`; [`qubo_energy(qubo_dict, assignment)`](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/one_hot_qubo.py#L221) already exists — reused, not reimplemented |
+| **Mapping** | [`variable_to_qubit_index(cell, site)`](file:///mnt/c/Quantum_VLSI/module1_placement/qaoa/qubit_mapping.py#L25) = `cell * 7 + site`, `TOTAL_QUBITS=28` |
+| **Constants** | `PENALTY_A=10`, `PENALTY_B=10`, `PENALTY_C=-2`, `REQUIRED_ADJ_CELL_PAIRS=[(0,1),(1,2)]` |
+
+---
+
+## Consolidated Comparison Table
+
+| Method | Paradigm | Key Metric | Value | Wall Clock |
+|--------|----------|------------|-------|------------|
+| **Grover (Phase 3b)** | Quantum decision | M=96/N=4096, success @ k=5 | **98.60%** | — |
+| **QAOA p=1 (Stage 3c)** | Quantum optimization | initial / optimized / sampled | 372.95 / 170.99 / 171.74 | 289.2 s |
+| **Backtracking (first)** | Classical decision | nodes explored | **10** | 0.000061 s |
+| **Backtracking (full enum)** | Classical decision | nodes explored (vs. naive 2401) | **336** (86% pruned) | 0.000239 s |
+| **Simulated Annealing** | Classical optimization | initial→best cost | 4 → **0** | 0.011877 s |
+| | | total evaluations | 3421 | |
+| | | QUBO energy readout | **-44.0** ✓ | |
+
+> [!NOTE]
+> SA's QUBO energy readout of **-44.0** matches the established one-hot ground truth exactly, confirming the post-hoc readout pipeline works correctly through `qubit_mapping.py` → `one_hot_qubo.qubo_energy()`.
+
+---
+
+## Files Created
+
+| File | Purpose |
+|------|---------|
+| [`__init__.py`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baselines/__init__.py) | Package init |
+| [`backtracking_search.py`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baselines/backtracking_search.py) | Part A: Exact CSP solver with early pruning, node counting |
+| [`simulated_annealing.py`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baselines/simulated_annealing.py) | Part B: SA with Metropolis acceptance, best-point tracking, QUBO readout |
+| [`tests/test_backtracking_search.py`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baselines/tests/test_backtracking_search.py) | 3-stage test: correctness, instrumentation, decision mode |
+| [`tests/test_simulated_annealing.py`](file:///mnt/c/Quantum_VLSI/module1_placement/classical_baselines/tests/test_simulated_annealing.py) | 3-stage test: cost sanity, neighbor gen, full run + QUBO cross-check |
+
+---
+
+## Part A Test Output
+
+```
+============================================================
+Test: Backtracking Search
+============================================================
+
+── Stage 1: Correctness ──
+  Backtracking found 96 valid placements
+  Ground truth has   96 valid placements
+  ✓ len(backtracking) == 96
+  ✓ backtracking set == ground-truth set (exact match)
+
+── Stage 2: Instrumentation ──
+  Nodes explored (full enumeration): 336
+  Naive search space (7^4):          2401
+  Pruning saved:                     2065 nodes
+  Wall clock:                        0.000239 s
+  ✓ nodes_explored < 2401 (pruning effective)
+
+── Stage 3: Decision mode ──
+  First valid placement: (0, 1, 2, 3)
+  Nodes explored:        10
+  Wall clock:            0.000061 s
+  ✓ first placement ∈ 96-set
+  ✓ decision nodes (10) <= full-enum nodes (336)
+
+  Comparison: decision used 10 vs. full-enum 336 nodes (3.0% of full)
+
+============================================================
+ALL BACKTRACKING TESTS PASSED
+============================================================
+```
+
+## Part B Test Output
+
+```
+============================================================
+Test: Simulated Annealing
+============================================================
+
+── Stage 1: Cost function sanity ──
+  Valid placement 1: (0, 1, 2, 3), cost = 0
+  Valid placement 2: (3, 2, 6, 4), cost = 0
+  ✓ Both valid placements have cost == 0
+  Invalid placement 1: (0, 0, 0, 0), cost = 8
+  Invalid placement 2: (0, 3, 5, 6), cost = 2
+  ✓ Both invalid placements have cost > 0
+
+── Stage 2: Single move (neighbor generation) ──
+  Generated 20 neighbors from (0, 1, 2, 3)
+  ✓ Every neighbor differs in exactly 1 cell's site assignment
+
+── Stage 3: Full SA run (base_seed=42) ──
+  Initial placement   : (5, 0, 0, 5)
+  Initial cost        : 4
+  Best placement      : (5, 6, 2, 0)
+  Best cost           : 0
+  Total evaluations   : 3421
+  Wall clock          : 0.011877 s
+  QUBO energy readout : -44.0
+  ✓ best_cost <= initial_cost
+  ✓ best_cost == 0 (SA found a valid placement)
+  ✓ QUBO energy readout == -44.0 (matches ground truth)
+  ✓ best_placement ∈ 96-set
+
+============================================================
+ALL SIMULATED ANNEALING TESTS PASSED
+============================================================
+```

@@ -47,9 +47,14 @@ a package version change."**
 | numpy | 1.26.4 |
 | scipy | 1.15.3 |
 | matplotlib | 3.8.4 |
-| CUDA Toolkit (WSL2) | 11.8.89 |
+| `nvidia-cuda-runtime-cu11` (pip wheel, in-env) | 11.8.89 |
 
-Confirmed exact, no drift, as of Phase 9. `scipy` is authorized for QAOA's
+Confirmed exact, no drift, as of Phase 9. There is **no system CUDA Toolkit**
+in WSL2 — `nvcc` is not installed. CUDA 11.8 is provided entirely by pip
+wheels inside the conda env (`nvidia-cuda-runtime-cu11` 11.8.89,
+`nvidia-cublas-cu11` 11.11.3.6, `nvidia-cusolver-cu11` 11.4.1.48,
+`nvidia-cusparse-cu11` 11.7.5.86). GPU simulation works; don't go looking
+for a system install that was never there. `scipy` is authorized for QAOA's
 classical optimizer loop only (confirmed compatible: requires Python
 ≥3.10, NumPy ≥1.23.5, both satisfied). No other new packages without
 explicit authorization. No `pytest`, ever — every test file uses plain
@@ -80,8 +85,8 @@ explicit authorization. No `pytest`, ever — every test file uses plain
 | 7 | Module 2 classical baselines | Complete |
 | 8 | Module 2 n-bit generalization | **Not started** |
 | **9** | **Module 1 encoding decision + QAOA arm** | **Complete (this doc)** |
-| 10 | Module 1 classical baselines (backtracking + SA) | **Not started — recommended next** |
-| 11 | Module 1 tightness/α sweep incl. full-scale M=0 case | Not started |
+| 10 | Module 1 classical baselines (backtracking + SA) | Complete (committed as `afe2306`) |
+| 11 | Module 1 tightness/α sweep incl. full-scale M=0 case | **Not started — recommended next** |
 | 12 | Statistical methodology pass | Not started |
 | 13 | Module 2 hardware execution | Not started |
 | 14–17 | Visualization, paper writing, optional stretch goals | Not started |
@@ -144,8 +149,27 @@ about measuring cleanly. Path B remains the Phase 17 stretch goal.
 
 **Stage 3c — p=1, full 28-qubit problem** (n_shots=1024 opt / 8192 final,
 maxiter=50, base_seed=42):
-initial=372.9531 → optimized=170.9941 → final sampled=**171.7373**;
+initial=372.9531 → optimized: **COBYLA terminal=170.9941 /
+tracked-best=163.5586** → final sampled=**171.6489**;
 success_fraction=0.0 (0/8192); nfev=33; wall-clock=289.2s.
+
+> **Numbers clarified 2026-09-04 (re-verified, no regression).** The
+> original figures here (`optimized=170.9941`, `final sampled=171.7373`)
+> were recorded at Stage 3c time, when `qaoa_optimizer` tracked
+> `best_so_far` but did **not** write it back to `result.fun` — so
+> 170.9941 is COBYLA's *terminal* point. The Bug #3 fix (added later, in
+> `afe2306`) now reports the *best observed* point, 163.5586, and
+> preserves COBYLA's own value as `result.cobyla_reported_fun`. Both
+> numbers are correct; they measure different quantities. Confirmed by
+> re-run: the override's NOTE line prints
+> `COBYLA's reported terminal point (fun=170.9941) is worse than the best
+> point actually observed during the search (fun=163.5586)`, and nfev=33
+> matches. The final sampled figure moved 171.7373 → 171.6489 for the same
+> reason — it is evaluated at `result.x` under a fixed seed
+> (`base_seed + 999999`), so it is a deterministic function of the
+> reported params, and the params changed. **Contrast with the p=2 entry
+> below, which was recorded post-fix and is already labelled
+> `optimized(tracked-best)`.**
 
 **Part A — p=2 exploration** (same problem, n_shots=1024, maxiter=100,
 base_seed=42, post-fix numbers):
@@ -325,23 +349,51 @@ fix landed as a new file or a surgical, explicitly-scoped edit.
 
 ## RECOMMENDED NEXT STEP
 
-**Phase 10: Module 1 classical baselines (backtracking + simulated
-annealing)**, per the roadmap — completes Module 1's classical arm to
-mirror Module 2's Phase 7 work, needed before Phase 11's tightness/α
-sweep can produce a real feasible-vs-infeasible comparison at full
-scale. Ask me to confirm this starting point before writing the first
-Antigravity prompt, same pattern as every phase transition so far.
+> **Doc-lag correction (verified 2026-09-04).** This section originally
+> recommended Phase 10. Phase 10 is now **complete and committed** as
+> `afe2306 Phase 10 - Module 1 Classical Baselines` (both
+> `backtracking_search.py` and `simulated_annealing.py`, both test files
+> passing). The recommendation below has been advanced to Phase 11.
+
+**Phase 11: Module 1 tightness/α sweep, including the full-scale M=0
+case.** Phase 10 completed Module 1's classical arm (backtracking mirroring
+decision search, SA mirroring cost optimization), mirroring Module 2's Phase
+7 work. Two design questions must be settled **on paper before any 28-qubit
+code** — see Open Decisions #2 and #3:
+
+1. **α is still undefined.** `build_qubo(alpha)` currently scales
+   `PENALTY_A/B/C` *uniformly*, which cannot express tightness: the
+   valid/invalid gap (2.0) scales along with the penalties (10), so the
+   gap-to-penalty ratio is pinned at 2/10 for every α. Worse, uniform
+   scaling is absorbed into a rescaling of γ in the cost unitary's
+   `RZ(2γh)`, making such a sweep a reparameterization of one landscape
+   rather than a traversal of a family.
+2. **`H_adjacency` is reward-only**, so the naive full-scale M=0 approach
+   fails (Open Decision #3).
+
+Ask me to confirm this starting point before writing the first Antigravity
+prompt, same pattern as every phase transition so far.
 
 ---
 
 ## GIT
 
-Everything in this document through Part A/B and both bug fixes is ready
-to commit. Suggested one-line commit message for this batch:
+Everything in this document — Part A/B, both bug fixes, and the earlier
+Stage 1–3 work — is **committed**. History (verified 2026-09-04):
 
 ```
-Add p=2 exploration, lightweight boundary-case pair, and optimizer/mapping fixes
+afe2306  Phase 10 - Module 1 Classical Baselines
+76648de  Phase 9 QAOA optimizer loop (Stage 3a-3c: objective, COBYLA, sampled eval)
 ```
 
-(The earlier Stage 1–3 work was already committed separately as:
-`Add Phase 9 QAOA optimizer loop (Stage 3a-3c: objective, COBYLA, sampled eval)`)
+Part A/B and both bug fixes landed in `afe2306` alongside the Phase 10
+work, not as a separate commit. The working tree is clean.
+
+> **Doc-lag correction (verified 2026-09-04).** This section previously
+> said the Part A/B work was "ready to commit" and proposed the message
+> `Add p=2 exploration, lightweight boundary-case pair, and
+> optimizer/mapping fixes` — that commit was never made under that name;
+> the work went into `afe2306`. This document was therefore a snapshot
+> taken *before* its own final commit. Note also that the actual Stage 1–3
+> commit message has **no leading "Add"**, contrary to how it was quoted
+> here.

@@ -9,7 +9,8 @@ Helper functions for building and running Grover circuits:
 - ``build_grover_circuit`` — assemble a complete Grover circuit from
   an oracle, diffusion operator, and iteration count.
 - ``run_circuit`` — execute a circuit on AerSimulator with GPU→CPU
-  fallback.
+  fallback.  Sampling is unseeded by default (historical behaviour);
+  pass ``seed_simulator=<int>`` to make counts reproducible.
 """
 
 from __future__ import annotations
@@ -121,6 +122,7 @@ def run_circuit(
     circuit: QuantumCircuit,
     shots: int = 1000,
     device: str = "GPU",
+    seed_simulator: int | None = None,
 ) -> Dict[str, int]:
     """Run a circuit on AerSimulator with GPU→CPU fallback.
 
@@ -134,6 +136,18 @@ def run_circuit(
         Preferred Aer device (``"GPU"`` or ``"CPU"``).  Default is
         ``"GPU"``.  If the GPU device raises ``AerError``, the circuit
         is automatically re-run on ``"CPU"``.
+    seed_simulator : int or None, optional
+        Seed for Aer's sampling RNG.  Default ``None``, which is exactly
+        what Aer receives when the argument is omitted — so leaving it
+        unset preserves the historical (unseeded, run-to-run varying)
+        behaviour byte-for-byte.  Pass an int to make sampled counts
+        reproducible.
+
+        Callers that need reproducibility must opt in explicitly.  Note
+        that the seed is forwarded to BOTH the GPU path and the CPU
+        fallback below: seeding only the primary path would make results
+        depend on which device happened to run, which is a subtler form
+        of the very non-determinism this parameter exists to remove.
 
     Returns
     -------
@@ -143,13 +157,17 @@ def run_circuit(
     try:
         sim = AerSimulator(method="statevector", device=device)
         transpiled = transpile(circuit, sim)
-        result = sim.run(transpiled, shots=shots).result()
+        result = sim.run(
+            transpiled, shots=shots, seed_simulator=seed_simulator
+        ).result()
         return result.get_counts()
     except (AerError, RuntimeError) as exc:
         if device.upper() != "CPU":
             print(f"[grover_utils] GPU unavailable ({exc}), falling back to CPU.")
             sim_cpu = AerSimulator(method="statevector", device="CPU")
             transpiled = transpile(circuit, sim_cpu)
-            result = sim_cpu.run(transpiled, shots=shots).result()
+            result = sim_cpu.run(
+                transpiled, shots=shots, seed_simulator=seed_simulator
+            ).result()
             return result.get_counts()
         raise
