@@ -24,3 +24,13 @@ The repository includes both Grover modules, the QAOA placement arm, classical b
 Use the pinned Python 3.10 / Qiskit 1.2.4 / Aer 0.15.1 environment. The documented GPU route uses WSL2 Ubuntu and CUDA 11.8 runtime; GPU is not required for every test. From the repository root, use the existing plain Python assertion scripts, e.g. `python -m module1_placement.qaoa.tests.test_one_hot_qubo`. Preserve the archived package versions and verify ground truth separately for each configuration.
 
 All experiments described here are simulated. The project does not demonstrate an industrial EDA replacement, physical quantum-device execution, or end-to-end quantum speedup.
+
+## Environment and validation
+
+The [workspace guide](docs/Workspace_Workflow_Guide.md) documents WSL2, the `grover-vlsi` Conda environment and the GPU workflow. In the documented Linux environment, run `conda env create -f environment.yml` and `conda activate grover-vlsi`. The export records Python 3.10.20, Qiskit 1.2.4, Aer GPU for CUDA 11 at 0.15.1, NumPy 1.26.4, SciPy 1.15.3 and Matplotlib 3.8.4. These are snapshot pins. Qiskit and Aer execute the simulated circuits, NumPy and SciPy support numerical objectives, and Matplotlib supports visualization. Jupyter and other workstation tooling are also present in the exported environment. Use the assertion modules under the two research modules for checks. Setup and tests were untested during this review.
+
+## Examples and references
+
+The [placement viewer](module1_placement/viewer/module1_viewer.html) and [ATPG viewer](module2_atpg/viewer/module2_viewer.html) are checked-in demonstrations. See the [placement walkthrough](docs/walkthrough.md), [generalized fault walkthrough](docs/walkthrough_generalized.md), and [project report](docs/Grover_VLSI_Project_Report.docx) for the modeled problems and reporting context. The inputs are encoded toy instances. Consult [the placement oracle](module1_placement/placement_oracle.py) and [full adder](module2_atpg/full_adder.py) for their implementation.
+
+The [shared Grover utilities](shared_framework/grover_utils.py) implement the search loop from [Lov Grover’s original algorithm](https://doi.org/10.1145/237814.237866). The [QAOA circuit](module1_placement/qaoa/qaoa_circuit.py) implements the optimization approach introduced by [Farhi, Goldstone and Gutmann](https://arxiv.org/abs/1411.4028) for the project’s placement objective.
