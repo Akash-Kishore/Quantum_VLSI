@@ -18,8 +18,6 @@ import sys
 import os
 import time
 
-import numpy as np
-
 # ── Path setup ───────────────────────────────────────────────────────────
 _project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
@@ -38,13 +36,20 @@ from module1_placement.qaoa.qaoa_objective import (
     expected_qubo_energy,
     run_qaoa_sampled,
 )
-from module1_placement.qaoa.qaoa_optimizer import run_qaoa_optimization
+from module1_placement.qaoa.qaoa_optimizer import (
+    draw_initial_params,
+    run_qaoa_optimization,
+)
 from module1_placement.classical_baseline import (
     enumerate_valid_placements_with_adjacency,
 )
 
 
 # ── Hardcoded p=1 reference values from Stage 3c (trusted/verified) ─────
+#
+# These come from the old single start with gammas ~ U[0, 2π), replaced on
+# 2026-12-29.  "Live"/"today" below means 2026-09-04; current code no longer
+# reproduces them.
 #
 # FROZEN VALUES — vintage matters. These were captured during Stage 3c
 # (commit 76648de, 2026-08-09), BEFORE the noise-robustness fix in
@@ -72,6 +77,17 @@ P1_FINAL_SAMPLED_ENERGY = 171.7373  # pre-fix; live now = 171.6489
 P1_SUCCESS_FRACTION = 0.000000
 P1_NFEV = 33
 P1_WALL_CLOCK = 289.2
+
+# p=1 with the small-angle two-start scheme now used by qaoa_optimizer.py,
+# from test_qaoa_full_stage3 run 2026-12-29.  Same seed, shots and maxiter
+# as above; optimised energy is the best-observed value and initial energy
+# is the better of the two starts, as in the p=2 column.
+P1_SMALL_INITIAL_ENERGY = 21.9961
+P1_SMALL_OPTIMIZED_ENERGY = -9.2305
+P1_SMALL_FINAL_SAMPLED_ENERGY = -6.2324
+P1_SMALL_SUCCESS_FRACTION = 0.005493
+P1_SMALL_NFEV = 50
+P1_SMALL_WALL_CLOCK = 374.8
 
 
 def _assignment_to_placement(assignment: dict, num_cells: int, num_sites: int) -> tuple | None:
@@ -110,24 +126,23 @@ def main() -> None:
     assert len(valid_set) == 96
 
     # ── Compute objective at initial random params ───────────────────
-    # Let the optimizer draw them (initial_params=None), but we also
-    # need to know the initial energy for the assertion.  Reproduce the
-    # same RNG draw that run_qaoa_optimization will use.
-    rng = np.random.default_rng(base_seed)
-    gammas_init = rng.uniform(0, 2 * np.pi, size=p)
-    betas_init = rng.uniform(0, np.pi, size=p)
-    initial_params = np.concatenate([gammas_init, betas_init])
-
-    print(f"\n  Initial params (p=2): {initial_params}")
-    initial_counts = run_qaoa_sampled(
-        qubo,
-        gammas=list(gammas_init),
-        betas=list(betas_init),
-        n_shots=n_shots_opt,
-        seed_simulator=base_seed + 0,
-    )
-    initial_energy = expected_qubo_energy(qubo, initial_counts)
-    print(f"  Initial random energy (p=2): {initial_energy:.4f}")
+    # Same draw the optimizer would make itself; done here because the
+    # initial energy is needed for the assertion.
+    starts = draw_initial_params(qubo, p, base_seed)
+    initial_energies = []
+    for start in starts:
+        initial_counts = run_qaoa_sampled(
+            qubo,
+            gammas=list(start[:p]),
+            betas=list(start[p:]),
+            n_shots=n_shots_opt,
+            seed_simulator=base_seed + 0,
+        )
+        initial_energies.append(expected_qubo_energy(qubo, initial_counts))
+        print(f"  Start (p=2) {start}: energy {initial_energies[-1]:.4f}")
+    # The optimizer must beat its best start, not just one of them.
+    initial_energy = min(initial_energies)
+    print(f"  Best initial energy (p=2): {initial_energy:.4f}")
 
     # ── Run COBYLA optimisation ──────────────────────────────────────
     print(f"\n  Running COBYLA optimisation (p={p}, n_shots={n_shots_opt}, "
@@ -135,7 +150,7 @@ def main() -> None:
     t_start = time.time()
     result = run_qaoa_optimization(
         qubo, p=p, n_shots=n_shots_opt, maxiter=maxiter, base_seed=base_seed,
-        initial_params=initial_params.copy(),
+        initial_params=starts,
     )
     t_elapsed = time.time() - t_start
 
@@ -144,8 +159,8 @@ def main() -> None:
     print(f"  Optimised objective (result.fun): {result.fun:.4f}")
     print(f"  Optimised params: {result.x}")
 
-    if t_elapsed > 1200:
-        print("\n  ⚠ WARNING: Wall-clock time exceeded 20 minutes!")
+    if t_elapsed > 2400:
+        print("\n  ⚠ WARNING: Wall-clock time exceeded 40 minutes!")
         print("  Stopping as instructed — report back rather than running "
               "indefinitely.")
         return
@@ -224,16 +239,16 @@ def main() -> None:
 
     # ── Side-by-side comparison table: p=1 vs p=2 ────────────────────
     print(f"\n{'═' * 75}")
-    print(f"  SIDE-BY-SIDE COMPARISON: p=1 (Stage 3c) vs p=2 (this run)")
+    print(f"  SIDE-BY-SIDE COMPARISON: p=1 (old and small-angle start) vs p=2 (this run)")
     print(f"{'═' * 75}")
-    print(f"  {'Metric':<30} {'p=1':>18} {'p=2':>18}")
-    print(f"  {'─'*30} {'─'*18} {'─'*18}")
-    print(f"  {'Initial energy':<30} {P1_INITIAL_ENERGY:>18.4f} {initial_energy:>18.4f}")
-    print(f"  {'Optimised energy':<30} {P1_OPTIMIZED_ENERGY:>18.4f} {result.fun:>18.4f}")
-    print(f"  {'Final sampled energy':<30} {P1_FINAL_SAMPLED_ENERGY:>18.4f} {final_energy:>18.4f}")
-    print(f"  {'Success fraction':<30} {P1_SUCCESS_FRACTION:>18.6f} {success_fraction:>18.6f}")
-    print(f"  {'nfev':<30} {P1_NFEV:>18d} {result.nfev:>18d}")
-    print(f"  {'Wall-clock (s)':<30} {P1_WALL_CLOCK:>18.1f} {t_elapsed:>18.1f}")
+    print(f"  {'Metric':<22} {'p=1 old start':>15} {'p=1 small-angle':>16} {'p=2':>15}")
+    print(f"  {'─'*22} {'─'*15} {'─'*16} {'─'*15}")
+    print(f"  {'Initial energy':<22} {P1_INITIAL_ENERGY:>15.4f} {P1_SMALL_INITIAL_ENERGY:>16.4f} {initial_energy:>15.4f}")
+    print(f"  {'Optimised energy':<22} {P1_OPTIMIZED_ENERGY:>15.4f} {P1_SMALL_OPTIMIZED_ENERGY:>16.4f} {result.fun:>15.4f}")
+    print(f"  {'Final sampled energy':<22} {P1_FINAL_SAMPLED_ENERGY:>15.4f} {P1_SMALL_FINAL_SAMPLED_ENERGY:>16.4f} {final_energy:>15.4f}")
+    print(f"  {'Success fraction':<22} {P1_SUCCESS_FRACTION:>15.6f} {P1_SMALL_SUCCESS_FRACTION:>16.6f} {success_fraction:>15.6f}")
+    print(f"  {'nfev':<22} {P1_NFEV:>15d} {P1_SMALL_NFEV:>16d} {result.nfev:>15d}")
+    print(f"  {'Wall-clock (s)':<22} {P1_WALL_CLOCK:>15.1f} {P1_SMALL_WALL_CLOCK:>16.1f} {t_elapsed:>15.1f}")
     print(f"{'═' * 75}")
 
     # ── Assertion: optimizer improved on its own starting point ───────

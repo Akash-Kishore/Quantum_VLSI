@@ -16,6 +16,20 @@ optimisation.
 incrementing integer, ensuring end-to-end reproducibility across
 separate script invocations while still varying shot noise between
 evaluations.
+
+**Gamma scale**: the cost layer applies ``RZ(2*gamma*c)`` for every Ising
+coefficient ``c``, so the useful range of gamma shrinks as the QUBO weights
+grow.  Gamma is therefore started, and stepped by COBYLA, in units of
+``gamma_scale(qubo) = 1 / max|c|``.  Drawing it from [0, 2π) instead puts
+almost every start on a flat region where the expected energy equals the
+uniform-random mean.
+
+**Beta range**: for the placement QUBO, a small positive gamma RAISES the
+energy when beta < π/2 and lowers it when beta > π/2, so betas start above
+π/2.
+
+**Multi-start**: the evaluation budget ``maxiter`` is split evenly over
+``N_STARTS`` independent starts and the best observed point is reported.
 """
 
 from __future__ import annotations
@@ -24,11 +38,36 @@ import numpy as np
 import scipy.optimize
 
 from module1_placement.qaoa.one_hot_qubo import QUBODict
+from module1_placement.qaoa.qaoa_circuit import _qubo_to_ising
 from module1_placement.qaoa.qubit_mapping import TOTAL_QUBITS
 from module1_placement.qaoa.qaoa_objective import (
     expected_qubo_energy,
     run_qaoa_sampled,
 )
+
+
+N_STARTS = 2
+
+
+def gamma_scale(qubo: QUBODict) -> float:
+    """Return ``1 / max|c|`` over the QUBO's Ising coefficients ``c``."""
+    h_ising, J_ising = _qubo_to_ising(qubo)
+    return 1.0 / max(abs(c) for c in [*h_ising.values(), *J_ising.values()])
+
+
+def draw_initial_params(qubo: QUBODict, p: int, base_seed: int) -> np.ndarray:
+    """Draw the seeded starts, one ``[gammas..., betas...]`` row per start.
+
+    gammas ~ U[0, gamma_scale(qubo)), betas ~ U[π/2, π).
+    """
+    rng = np.random.default_rng(base_seed)
+    return np.array([
+        np.concatenate([
+            rng.uniform(0, gamma_scale(qubo), size=p),
+            rng.uniform(np.pi / 2, np.pi, size=p),
+        ])
+        for _ in range(N_STARTS)
+    ])
 
 
 def objective_function(
@@ -105,30 +144,32 @@ def run_qaoa_optimization(
     n_shots : int
         Shots per objective evaluation (default 1024).
     maxiter : int
-        Maximum number of function evaluations for COBYLA (default 50).
+        Maximum number of function evaluations, shared evenly between
+        all starts (default 50).
     base_seed : int
         Base seed for reproducible seeding (default 42).
     initial_params : np.ndarray or None
-        Initial parameter vector ``[gammas..., betas...]``.  If ``None``,
-        drawn from a seeded RNG: gammas ~ U[0, 2π), betas ~ U[0, π).
+        Initial parameter vector ``[gammas..., betas...]``, or one such
+        row per start.  If ``None``, drawn by ``draw_initial_params()``.
 
     Returns
     -------
     scipy.optimize.OptimizeResult
-        Full result from ``scipy.optimize.minimize``.
+        Result from ``scipy.optimize.minimize`` for the start with the
+        lowest terminal value; ``nfev`` counts all starts.  All reported
+        parameters are in circuit units (radians), not scaled units.
     """
     call_counter = [0]
 
     if initial_params is None:
-        # Standard QAOA parameter ranges:
-        #   gammas ∈ [0, 2π)  — cost-layer angles
-        #   betas  ∈ [0, π)   — mixer-layer angles
-        rng = np.random.default_rng(base_seed)
-        gammas_init = rng.uniform(0, 2 * np.pi, size=p)
-        betas_init = rng.uniform(0, np.pi, size=p)
-        initial_params = np.concatenate([gammas_init, betas_init])
+        initial_params = draw_initial_params(qubo, p, base_seed)
+    starts = np.atleast_2d(initial_params)
 
-    print(f"[qaoa_optimizer] Initial params: {initial_params}")
+    # COBYLA uses one initial step size for every parameter (default 1.0),
+    # so it works on gamma / gamma_scale.  An unscaled first step would
+    # jump straight out of the small-angle region.
+    units = np.concatenate([np.full(p, gamma_scale(qubo)), np.ones(p)])
+
     print(f"[qaoa_optimizer] p={p}, n_shots={n_shots}, maxiter={maxiter}, "
           f"base_seed={base_seed}")
 
@@ -144,7 +185,8 @@ def run_qaoa_optimization(
     best_so_far = [float('inf')]
     best_params_so_far = [None]
 
-    def _wrapped_objective(params: np.ndarray) -> float:
+    def _wrapped_objective(scaled_params: np.ndarray) -> float:
+        params = scaled_params * units
         val = objective_function(
             params, qubo, p, n_shots, base_seed, call_counter
         )
@@ -159,12 +201,20 @@ def run_qaoa_optimization(
 
     # COBYLA options: 'maxiter' is the correct key for the maximum number
     # of function evaluations in scipy 1.15.3's COBYLA implementation.
-    result = scipy.optimize.minimize(
-        _wrapped_objective,
-        initial_params,
-        method="COBYLA",
-        options={"maxiter": maxiter},
-    )
+    results = []
+    for k, start in enumerate(starts, 1):
+        print(f"[qaoa_optimizer] Start {k}/{len(starts)}: {start}")
+        results.append(scipy.optimize.minimize(
+            _wrapped_objective,
+            start / units,
+            method="COBYLA",
+            options={"maxiter": maxiter // len(starts)},
+        ))
+        print(f"  terminal={results[-1].fun:.4f}  "
+              f"nfev={results[-1].nfev}  best_so_far={best_so_far[0]:.4f}")
+    result = min(results, key=lambda r: r.fun)
+    result.x = result.x * units
+    result.nfev = call_counter[0]
 
     # NOISE-ROBUSTNESS FIX: COBYLA assumes a deterministic objective and
     # can terminate at a point worse than one it already observed, since

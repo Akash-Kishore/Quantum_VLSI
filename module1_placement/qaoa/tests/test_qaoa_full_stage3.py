@@ -26,8 +26,6 @@ import sys
 import os
 import time
 
-import numpy as np
-
 # ── Path setup ───────────────────────────────────────────────────────────
 _project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
@@ -47,7 +45,10 @@ from module1_placement.qaoa.qaoa_objective import (
     expected_qubo_energy,
     run_qaoa_sampled,
 )
-from module1_placement.qaoa.qaoa_optimizer import run_qaoa_optimization
+from module1_placement.qaoa.qaoa_optimizer import (
+    draw_initial_params,
+    run_qaoa_optimization,
+)
 from module1_placement.classical_baseline import (
     enumerate_valid_placements_with_adjacency,
 )
@@ -91,21 +92,21 @@ def main() -> None:
     # ── Compute objective at initial random params ───────────────────
     # (same initial params that the optimizer will use, for fair
     # comparison)
-    rng = np.random.default_rng(base_seed)
-    gammas_init = rng.uniform(0, 2 * np.pi, size=p)
-    betas_init = rng.uniform(0, np.pi, size=p)
-    initial_params = np.concatenate([gammas_init, betas_init])
-
-    print(f"\n  Initial params: {initial_params}")
-    initial_counts = run_qaoa_sampled(
-        qubo,
-        gammas=list(gammas_init),
-        betas=list(betas_init),
-        n_shots=n_shots_opt,
-        seed_simulator=base_seed + 0,  # distinct seed for this one-off
-    )
-    initial_energy = expected_qubo_energy(qubo, initial_counts)
-    print(f"  Initial random energy: {initial_energy:.4f}")
+    starts = draw_initial_params(qubo, p, base_seed)
+    initial_energies = []
+    for start in starts:
+        initial_counts = run_qaoa_sampled(
+            qubo,
+            gammas=list(start[:p]),
+            betas=list(start[p:]),
+            n_shots=n_shots_opt,
+            seed_simulator=base_seed + 0,  # distinct seed for this one-off
+        )
+        initial_energies.append(expected_qubo_energy(qubo, initial_counts))
+        print(f"  Start {start}: energy {initial_energies[-1]:.4f}")
+    # The optimizer must beat its best start, not just one of them.
+    initial_energy = min(initial_energies)
+    print(f"  Best initial energy: {initial_energy:.4f}")
 
     # ── Run COBYLA optimisation ──────────────────────────────────────
     print(f"\n  Running COBYLA optimisation (p={p}, n_shots={n_shots_opt}, "
@@ -113,7 +114,7 @@ def main() -> None:
     t_start = time.time()
     result = run_qaoa_optimization(
         qubo, p=p, n_shots=n_shots_opt, maxiter=maxiter, base_seed=base_seed,
-        initial_params=initial_params.copy(),
+        initial_params=starts,
     )
     t_elapsed = time.time() - t_start
 

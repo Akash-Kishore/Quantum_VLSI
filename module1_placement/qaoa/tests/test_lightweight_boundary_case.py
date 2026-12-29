@@ -50,6 +50,10 @@ from module1_placement.qaoa.lightweight_boundary_case import (
     toy_expected_energy,
     run_toy_sampled,
 )
+from module1_placement.qaoa.qaoa_optimizer import (
+    draw_initial_params,
+    gamma_scale,
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -266,6 +270,10 @@ def _run_toy_optimization(
 ) -> dict:
     """Run a COBYLA-based QAOA optimization on a toy QUBO.
 
+    Uses the same starts as ``run_qaoa_optimization()``: small-angle
+    multi-start, with ``maxiter`` split evenly between the starts and
+    COBYLA working on gamma / gamma_scale.
+
     Returns a dict with initial_energy, final_energy, nfev, completed_cleanly.
     """
     n_qubits = num_cells * num_sites
@@ -273,26 +281,30 @@ def _run_toy_optimization(
     p = 1
     call_counter = [0]
 
-    # Initial params: seeded draw
-    rng = np.random.default_rng(base_seed)
-    gammas_init = rng.uniform(0, 2 * np.pi, size=p)
-    betas_init = rng.uniform(0, np.pi, size=p)
-    initial_params = np.concatenate([gammas_init, betas_init])
+    starts = draw_initial_params(toy_qubo, p, base_seed)
+    units = np.array([gamma_scale(toy_qubo), 1.0])
 
-    # Evaluate at initial params
-    init_counts = run_toy_sampled(
-        toy_qubo,
-        gammas=list(gammas_init),
-        betas=list(betas_init),
-        n_qubits=n_qubits,
-        num_sites=num_sites,
-        n_shots=n_shots,
-        seed_simulator=base_seed,
-    )
-    initial_energy = toy_expected_energy(toy_qubo, init_counts, num_cells, num_sites)
+    # Evaluate at every start; the optimizer must beat the best one
+    initial_energies = []
+    for start in starts:
+        init_counts = run_toy_sampled(
+            toy_qubo,
+            gammas=list(start[:p]),
+            betas=list(start[p:]),
+            n_qubits=n_qubits,
+            num_sites=num_sites,
+            n_shots=n_shots,
+            seed_simulator=base_seed,
+        )
+        initial_energies.append(
+            toy_expected_energy(toy_qubo, init_counts, num_cells, num_sites)
+        )
+        print(f"  Start {start}: energy {initial_energies[-1]:.4f}")
+    initial_energy = min(initial_energies)
 
     # Objective function with incrementing seed
-    def _objective(params: np.ndarray) -> float:
+    def _objective(scaled_params: np.ndarray) -> float:
+        params = scaled_params * units
         call_counter[0] += 1
         seed = base_seed + call_counter[0]
         gamma_val = [float(params[0])]
@@ -311,14 +323,19 @@ def _run_toy_optimization(
     result_nfev = 0
 
     try:
-        result = scipy.optimize.minimize(
-            _objective,
-            initial_params,
-            method="COBYLA",
-            options={"maxiter": maxiter},
-        )
-        result_fun = result.fun
-        result_nfev = result.nfev
+        results = [
+            scipy.optimize.minimize(
+                _objective,
+                start / units,
+                method="COBYLA",
+                options={"maxiter": maxiter // len(starts)},
+            )
+            for start in starts
+        ]
+        print(f"  Terminal energy per start: "
+              f"{[round(res.fun, 4) for res in results]}")
+        result_fun = min(res.fun for res in results)
+        result_nfev = call_counter[0]
 
         # Check for NaN or infinity
         if np.isnan(result_fun) or np.isinf(result_fun):

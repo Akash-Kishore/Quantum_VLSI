@@ -50,10 +50,12 @@ MOVES_PER_TEMPERATURE = 15
 
 
 # ── QAOA reference constants (hardcoded, do not recompute) ────────────
+# From test_qaoa_full_stage3 (p=1, base_seed=42), run 2026-12-29 with the
+# small-angle two-start scheme in qaoa_optimizer.py.
 
-QAOA_REF_INITIAL = 372.9531
-QAOA_REF_OPTIMIZED = 170.9941
-QAOA_REF_FINAL_SAMPLED = 171.7373
+QAOA_REF_INITIAL = 21.9961
+QAOA_REF_OPTIMIZED = -9.2305
+QAOA_REF_FINAL_SAMPLED = -6.2324
 
 
 # ── Cost function ────────────────────────────────────────────────────
