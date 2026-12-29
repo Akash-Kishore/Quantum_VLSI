@@ -1,6 +1,6 @@
 #!/bin/bash
 # Temporary reconnaissance test runner (deleted after this pass).
-cd /mnt/c/Quantum_VLSI || exit 1
+cd /mnt/d/Projects/Quantum_VLSI || exit 1
 PY=/home/akash_kishore/miniconda3/envs/grover-vlsi/bin/python
 for m in "$@"; do
   echo "########## $m"
